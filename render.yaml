@@ -1,0 +1,24 @@
+# Render Blueprint — 대시보드에서 New → Blueprint 로 이 저장소를 연결하면 자동 생성됩니다.
+# API 키(sync: false)는 코드에 넣지 않고, 생성 화면에서 직접 입력합니다.
+services:
+  - type: web
+    name: askskin-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: server
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: ROBOFLOW_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: ROBOFLOW_WORKSPACE
+        value: s-workspace-6agpb
+      - key: ROBOFLOW_WORKFLOW
+        value: general-segmentation-api

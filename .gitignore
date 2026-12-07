@@ -1,0 +1,47 @@
+### IntelliJ IDEA ###
+out/
+!**/src/main/**/out/
+!**/src/test/**/out/
+.kotlin
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+bin/
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store
+
+### AskSkin ###
+# 비밀키 — 절대 커밋 금지
+.env
+**/.env
+# Python
+.venv/
+__pycache__/
+*.pyc
+# 로컬 도구 (cloudflared 실행 파일 등)
+tools/
+# Flutter 빌드 산출물 (askskin/.gitignore 에도 있음)
+askskin/build/
+*.apk
+*.aab
+# IDE 개인 설정
+.idea/
