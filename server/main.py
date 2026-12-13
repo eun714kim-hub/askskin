@@ -40,9 +40,40 @@ MAX_UPLOAD = 8 * 1024 * 1024
 client = None
 if API_KEY:
     from google import genai
+    from google.genai import errors as genai_errors
     from google.genai import types
 
     client = genai.Client(api_key=API_KEY)
+
+# Gemini 가 일시적으로 붐빌 때(503 high demand 등) 자동 재시도
+GEMINI_RETRIES = int(os.getenv("GEMINI_RETRIES", "2"))
+_RETRYABLE = {500, 502, 503, 504}
+BUSY_MESSAGE = "AI 서버가 잠시 붐벼요. 잠시 후 다시 시도해 주세요."
+
+
+def _is_busy(e: Exception) -> bool:
+    """Gemini 쪽 일시 오류(과부하·서버 오류)인지."""
+    return client is not None and isinstance(e, genai_errors.APIError) and e.code in _RETRYABLE
+
+
+async def _generate(**kwargs):
+    """client.aio.models.generate_content + 일시 오류 시 지수 백오프 재시도 (1초, 2초 …)."""
+    for attempt in range(GEMINI_RETRIES + 1):
+        try:
+            return await client.aio.models.generate_content(**kwargs)
+        except Exception as e:  # noqa: BLE001
+            if not _is_busy(e) or attempt == GEMINI_RETRIES:
+                raise
+            delay = 2**attempt + random.uniform(0, 0.5)
+            log.warning("gemini %s — %.1f초 후 재시도 (%d/%d)", e.code, delay, attempt + 1, GEMINI_RETRIES)
+            await asyncio.sleep(delay)
+
+
+def _ai_error(prefix: str, e: Exception) -> HTTPException:
+    """앱에 보여 줄 오류. 붐빔은 503 + 한국어 안내, 그 외는 502."""
+    if _is_busy(e):
+        return HTTPException(503, BUSY_MESSAGE)
+    return HTTPException(502, f"{prefix}: {e}")
 
 app = FastAPI(title="AskSkin AI API", version="1.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -287,7 +318,7 @@ async def _analyze_roboflow(data: bytes, mime: str) -> Analysis:
             parts.append(types.Part.from_bytes(data=_jpeg(crop, quality=90), mime_type="image/jpeg"))
         parts.append(f"후보 트러블 {len(targets)}개를 각각 판정하고 리포트를 JSON 으로 작성하세요.")
         try:
-            resp = await client.aio.models.generate_content(
+            resp = await _generate(
                 model=MODEL,
                 contents=parts,
                 config=types.GenerateContentConfig(
@@ -388,7 +419,7 @@ def _rule_based_report(troubles: list[Trouble], counts: Counter) -> Analysis:
 
 async def _analyze_gemini_only(data: bytes, mime: str) -> Analysis:
     try:
-        resp = await client.aio.models.generate_content(
+        resp = await _generate(
             model=MODEL,
             contents=[
                 types.Part.from_bytes(data=data, mime_type=mime),
@@ -403,7 +434,7 @@ async def _analyze_gemini_only(data: bytes, mime: str) -> Analysis:
         )
         g: GeminiAnalysis = resp.parsed or GeminiAnalysis.model_validate_json(resp.text)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"AI 분석 중 오류가 발생했어요: {e}") from e
+        raise _ai_error("AI 분석 중 오류가 발생했어요", e) from e
 
     troubles = []
     for t in g.troubles:
@@ -445,7 +476,7 @@ async def chat(body: ChatIn):
         contents.append(types.Content(role="user", parts=[types.Part.from_text(text=body.message)]))
 
     try:
-        resp = await client.aio.models.generate_content(
+        resp = await _generate(
             model=MODEL,
             contents=contents,
             config=types.GenerateContentConfig(
@@ -457,7 +488,7 @@ async def chat(body: ChatIn):
         )
         out: ChatOut = resp.parsed or ChatOut.model_validate_json(resp.text)
     except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"AI 상담 중 오류가 발생했어요: {e}") from e
+        raise _ai_error("AI 상담 중 오류가 발생했어요", e) from e
     return out
 
 

@@ -107,6 +107,7 @@ ROBOFLOW_WORKFLOW=general-segmentation-api
 | `ROBOFLOW_TILE_GRID` | `2` | 작은 트러블용 타일 분할 수 (0이면 끔) |
 | `ROBOFLOW_PROMPTS` | 내장 목록 | 탐지 프롬프트 → 1차 유형 매핑 (JSON) |
 | `MAX_LESION_CROPS` | `40` | Gemini 가 개별 판정할 최대 트러블 수 |
+| `GEMINI_RETRIES` | `2` | Gemini 가 일시적으로 붐빌 때(500·502·503·504) 자동 재시도 횟수 (1초, 2초 간격) |
 
 ---
 
