@@ -12,7 +12,7 @@ void main() {
     expect(
       buildLifestyleContext(
         logs: const {},
-        routine: RoutineState.defaults,
+        routine: RoutineState.empty,
         report: empty,
         now: now,
       ),
@@ -28,12 +28,16 @@ void main() {
         stress: 4,
         diet: {'dairy'},
       ),
-      '2026-12-11': const DailyLog(day: '2026-12-11', sleepHours: 6, period: true),
+      '2026-12-11': const DailyLog(
+        day: '2026-12-11',
+        sleepHours: 6,
+        period: true,
+      ),
       '2026-12-01': const DailyLog(day: '2026-12-01', sleepHours: 9), // 7일 밖
     };
     final ctx = buildLifestyleContext(
       logs: logs,
-      routine: RoutineState.defaults,
+      routine: RoutineState.empty,
       report: empty,
       now: now,
     )!;

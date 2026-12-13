@@ -115,11 +115,11 @@ class RoutineNotifier extends Notifier<RoutineState> {
   @override
   RoutineState build() {
     final raw = _prefs.getString(_key);
-    if (raw == null) return RoutineState.defaults;
+    if (raw == null) return RoutineState.empty;
     try {
       return RoutineState.decode(raw);
     } catch (_) {
-      return RoutineState.defaults;
+      return RoutineState.empty;
     }
   }
 
@@ -134,41 +134,64 @@ class RoutineNotifier extends Notifier<RoutineState> {
     await _prefs.setString(_key, state.encode());
   }
 
-  Future<void> toggle(DateTime day, RoutineSlot slot, String stepId) {
+  Future<void> toggle(DateTime day, String routineId, String stepId) {
     final k = dayKey(day);
     final dayChecks = {
       for (final e in (state.checks[k] ?? {}).entries) e.key: {...e.value},
     };
-    final set = dayChecks.putIfAbsent(slot.code, () => <String>{});
+    final set = dayChecks.putIfAbsent(routineId, () => <String>{});
     if (!set.remove(stepId)) set.add(stepId);
     return _save(state.copyWith(checks: {...state.checks, k: dayChecks}));
   }
 
-  Future<void> setSteps(RoutineSlot slot, List<RoutineStep> steps) async {
-    await _save(state.copyWith(steps: {...state.steps, slot: steps}));
-    // 알림 문구에 단계 수가 들어가므로 다시 예약
-    await ReminderService.instance.apply(
-      slot,
-      state.reminders[slot]!,
-      steps.length,
+  /// 새 루틴을 만들고 반환합니다
+  Future<Routine> add(String name, {int minutes = 8 * 60}) async {
+    final r = Routine(
+      id: 'r${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      notifId: state.nextNotifId,
+      reminder: Reminder(enabled: false, minutes: minutes),
     );
+    await _save(state.copyWith(routines: [...state.routines, r]));
+    return r;
   }
 
-  Future<void> setReminder(RoutineSlot slot, Reminder r) async {
-    await _save(state.copyWith(reminders: {...state.reminders, slot: r}));
-    await ReminderService.instance.apply(slot, r, state.steps[slot]!.length);
+  /// 루틴 수정 (이름·알림·단계). 알림 문구에 이름과 단계 수가 들어가므로 다시 예약합니다.
+  Future<void> update(Routine r) async {
+    await _save(
+      state.copyWith(
+        routines: [for (final x in state.routines) x.id == r.id ? r : x],
+      ),
+    );
+    await ReminderService.instance.apply(r);
+  }
+
+  Future<void> remove(String id) async {
+    final r = state.byId(id);
+    if (r == null) return;
+    final checks = {
+      for (final d in state.checks.entries)
+        d.key: {
+          for (final c in d.value.entries)
+            if (c.key != id) c.key: c.value,
+        },
+    };
+    await _save(
+      RoutineState(
+        routines: [
+          for (final x in state.routines)
+            if (x.id != id) x,
+        ],
+        checks: checks,
+      ),
+    );
+    await ReminderService.instance.cancel(r.notifId);
   }
 
   /// 앱 시작 시 저장된 알림 설정을 다시 예약 (시간대 변경 등 대비)
   Future<void> rescheduleAll() async {
-    for (final s in RoutineSlot.values) {
-      if (state.reminders[s]!.enabled) {
-        await ReminderService.instance.apply(
-          s,
-          state.reminders[s]!,
-          state.steps[s]!.length,
-        );
-      }
+    for (final r in state.routines) {
+      if (r.reminder.enabled) await ReminderService.instance.apply(r);
     }
   }
 }
@@ -200,8 +223,7 @@ class LifestyleNotifier extends Notifier<Map<String, DailyLog>> {
     }
   }
 
-  DailyLog of(DateTime day) =>
-      state[dayKey(day)] ?? DailyLog(day: dayKey(day));
+  DailyLog of(DateTime day) => state[dayKey(day)] ?? DailyLog(day: dayKey(day));
 
   Future<void> save(DailyLog log) async {
     final next = {...state};

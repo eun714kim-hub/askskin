@@ -40,7 +40,7 @@ void main() {
     final r = analyzePatterns(
       history: history,
       logs: logs,
-      routine: RoutineState.defaults,
+      routine: RoutineState.empty,
     );
     expect(r.linked, 4);
     expect(r.ready, isTrue);
@@ -60,17 +60,37 @@ void main() {
     final r = analyzePatterns(
       history: [_entry(d, 2, 70)],
       logs: {dayKey(prev): DailyLog(day: dayKey(prev), period: true)},
-      routine: RoutineState.defaults,
+      routine: RoutineState.empty,
     );
     expect(r.linked, 1);
   });
 
   test('루틴 연속 일수와 인코딩 왕복', () {
-    var s = RoutineState.defaults;
+    var s = const RoutineState(
+      routines: [
+        Routine(
+          id: 'r1',
+          name: '세안 루틴',
+          notifId: 200,
+          reminder: Reminder(enabled: true, minutes: 7 * 60 + 30),
+          steps: [
+            RoutineStep(id: 'a', name: '클렌저'),
+            RoutineStep(id: 'b', name: '토너'),
+          ],
+        ),
+        Routine(
+          id: 'r2',
+          name: '자기 전',
+          notifId: 201,
+          reminder: Reminder(enabled: false, minutes: 23 * 60),
+          steps: [RoutineStep(id: 'c', name: '크림')],
+        ),
+      ],
+      checks: {},
+    );
     final today = DateTime(2026, 12, 13);
     Map<String, Set<String>> all() => {
-      for (final slot in RoutineSlot.values)
-        slot.code: s.steps[slot]!.map((e) => e.id).toSet(),
+      for (final r in s.routines) r.id: r.steps.map((e) => e.id).toSet(),
     };
     s = s.copyWith(
       checks: {
@@ -82,5 +102,27 @@ void main() {
     final back = RoutineState.decode(s.encode());
     expect(back.streak(today), 2);
     expect(back.completion(today), 0);
+    expect(back.byId('r1')!.reminder.label, '오전 7:30');
+    expect(back.sorted.map((r) => r.name), ['세안 루틴', '자기 전']);
+    expect(back.nextNotifId, 202);
+  });
+
+  test('예전 아침·저녁 형식은 일반 루틴 두 개로 변환되고 체크 기록이 유지된다', () {
+    const old =
+        '{"steps":{"am":[{"id":"am_toner","name":"토너"}],'
+        '"pm":[{"id":"pm_moist","name":"보습제"},{"id":"x","name":"ㅇㅇ"}]},'
+        '"reminders":{"am":{"enabled":true,"minutes":450},'
+        '"pm":{"enabled":false,"minutes":1320}},'
+        '"checks":{"2026-12-12":{"am":["am_toner"],"pm":["pm_moist","x"]}}}';
+    final s = RoutineState.decode(old);
+    expect(s.routines.map((r) => r.name), ['아침 루틴', '저녁 루틴']);
+    expect(s.byId('am')!.notifId, 101);
+    expect(s.byId('am')!.reminder.label, '오전 7:30');
+    expect(s.byId('pm')!.steps.map((e) => e.name), ['보습제', 'ㅇㅇ']);
+    expect(s.completion(DateTime(2026, 12, 12)), 1);
+    // 새 형식으로 저장 후 다시 읽어도 같다
+    final back = RoutineState.decode(s.encode());
+    expect(back.routines, hasLength(2));
+    expect(back.completion(DateTime(2026, 12, 12)), 1);
   });
 }

@@ -6,10 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/skin_analysis.dart';
+import '../services/recommendation.dart';
 import '../state/providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'chat_screen.dart';
+import 'products_screen.dart';
 
 Color troubleColor(String type) {
   // Roboflow 클래스: comedone / papules / pustules / nodules
@@ -53,6 +55,7 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
   ui.Image? _image;
   String? _filter; // null = 전체
   Trouble? _selected;
+  bool _listOpen = false; // 트러블별 분석 목록 펼침 여부
 
   @override
   void initState() {
@@ -178,8 +181,11 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                           count: counts[t]!,
                           color: troubleColor(t),
                           selected: _filter == t,
-                          onTap: () =>
-                              setState(() => _filter = _filter == t ? null : t),
+                          onTap: () => setState(() {
+                            _filter = _filter == t ? null : t;
+                            // 유형을 고르면 해당 목록을 바로 펼쳐 보여 줌
+                            if (_filter != null) _listOpen = true;
+                          }),
                         ),
                     ],
                   ),
@@ -189,20 +195,58 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
               const SizedBox(height: 14),
               if (all.isNotEmpty) ...[
                 SoftCard(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  padding: EdgeInsets.fromLTRB(16, 6, 8, _listOpen ? 8 : 6),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        _filter == null
-                            ? '트러블별 분석 (${all.length})'
-                            : '${_shortType(_filter!)} 여드름 (${shown.length})',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                      InkWell(
+                        key: const ValueKey('lesion_list_toggle'),
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => setState(() => _listOpen = !_listOpen),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      _filter == null
+                                          ? '트러블별 분석 (${all.length})'
+                                          : '${_shortType(_filter!)} 여드름 (${shown.length})',
+                                      style: const TextStyle(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    if (!_listOpen) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        '${types.map((t) => '${_shortType(t)} ${counts[t]}').join(' · ')}  ·  눌러서 펼치기',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppColors.inkSoft,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                _listOpen
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                color: AppColors.inkSoft,
+                                size: 28,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                      if (_filter != null && _typeInfo[_filter] != null) ...[
+                      if (_listOpen &&
+                          _filter != null &&
+                          _typeInfo[_filter] != null) ...[
                         const SizedBox(height: 6),
                         Text(
                           _typeInfo[_filter]!,
@@ -213,17 +257,22 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 8),
-                      for (final t in shown)
-                        _LesionTile(
-                          image: _image,
-                          trouble: t,
-                          number: _numberOf(all, t),
-                          onTap: () => _open(t),
-                        ),
+                      if (_listOpen) const SizedBox(height: 8),
+                      if (_listOpen)
+                        for (final t in shown)
+                          _LesionTile(
+                            image: _image,
+                            trouble: t,
+                            number: _numberOf(all, t),
+                            onTap: () => _open(t),
+                          ),
                     ],
                   ),
                 ),
+                const SizedBox(height: 14),
+              ],
+              if (a.faceDetected) ...[
+                _RecommendCard(analysis: a),
                 const SizedBox(height: 14),
               ],
               if (a.careTips.isNotEmpty)
@@ -256,6 +305,74 @@ class _ReportScreenState extends ConsumerState<ReportScreen> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 리포트 안의 짧은 추천 요약 → 누르면 맞춤 제품 추천 화면
+class _RecommendCard extends StatelessWidget {
+  const _RecommendCard({required this.analysis});
+  final SkinAnalysis analysis;
+
+  @override
+  Widget build(BuildContext context) {
+    final rec = recommendFor(analysis);
+    final top = rec.ingredients.take(3).map((p) => p.ingredient.name).toList();
+    void open() => Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => ProductsScreen(analysis: analysis)),
+    );
+    return SoftCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '🛍 맞춤 성분 · 제품 추천',
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            '지금 피부에 필요한 성분',
+            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final n in top)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.leaf.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.leaf.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Text(
+                    n,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.tonalIcon(
+              onPressed: open,
+              icon: const Icon(Icons.shopping_bag_outlined),
+              label: Text('성분 설명 · 추천 제품 ${rec.products.length}개 보기'),
+            ),
+          ),
+        ],
       ),
     );
   }

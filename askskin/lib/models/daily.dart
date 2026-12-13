@@ -10,16 +10,6 @@ DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 
 // ---------------- 스킨케어 루틴 ----------------
 
-enum RoutineSlot {
-  morning('am', '아침', '아침 루틴'),
-  evening('pm', '저녁', '저녁 루틴');
-
-  const RoutineSlot(this.code, this.label, this.title);
-  final String code;
-  final String label;
-  final String title;
-}
-
 class RoutineStep {
   final String id;
   final String name;
@@ -57,34 +47,96 @@ class Reminder {
   Map<String, dynamic> toJson() => {'enabled': enabled, 'minutes': minutes};
 }
 
-class RoutineState {
-  final Map<RoutineSlot, List<RoutineStep>> steps;
-  final Map<RoutineSlot, Reminder> reminders;
+/// 사용자가 만든 루틴 하나 (이름 · 알림 시간 · 상세 단계)
+class Routine {
+  final String id;
+  final String name;
 
-  /// dayKey → slot code → 완료한 단계 id
-  final Map<String, Map<String, Set<String>>> checks;
+  /// 이 루틴의 알림 id (기기 알림 예약용)
+  final int notifId;
+  final Reminder reminder;
+  final List<RoutineStep> steps;
 
-  const RoutineState({
-    required this.steps,
-    required this.reminders,
-    required this.checks,
+  const Routine({
+    required this.id,
+    required this.name,
+    required this.notifId,
+    required this.reminder,
+    this.steps = const [],
   });
 
-  Set<String> checked(DateTime day, RoutineSlot slot) =>
-      checks[dayKey(day)]?[slot.code] ?? const {};
+  Routine copyWith({
+    String? name,
+    Reminder? reminder,
+    List<RoutineStep>? steps,
+  }) => Routine(
+    id: id,
+    name: name ?? this.name,
+    notifId: notifId,
+    reminder: reminder ?? this.reminder,
+    steps: steps ?? this.steps,
+  );
 
-  /// 그날 루틴 완료율 (0~1). 단계가 하나도 없으면 null.
+  factory Routine.fromJson(Map<String, dynamic> j) => Routine(
+    id: j['id'] as String,
+    name: j['name'] as String,
+    notifId: (j['notif'] as num).toInt(),
+    reminder: Reminder.fromJson(
+      Map<String, dynamic>.from(j['reminder'] as Map),
+    ),
+    steps: ((j['steps'] as List?) ?? [])
+        .map((e) => RoutineStep.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'notif': notifId,
+    'reminder': reminder.toJson(),
+    'steps': steps.map((e) => e.toJson()).toList(),
+  };
+}
+
+class RoutineState {
+  final List<Routine> routines;
+
+  /// dayKey → 루틴 id → 완료한 단계 id
+  final Map<String, Map<String, Set<String>>> checks;
+
+  const RoutineState({required this.routines, required this.checks});
+
+  static const empty = RoutineState(routines: [], checks: {});
+
+  /// 알림 시간 순으로 정렬한 루틴 목록
+  List<Routine> get sorted =>
+      [...routines]
+        ..sort((a, b) => a.reminder.minutes.compareTo(b.reminder.minutes));
+
+  Routine? byId(String id) {
+    for (final r in routines) {
+      if (r.id == id) return r;
+    }
+    return null;
+  }
+
+  int get totalSteps => routines.fold(0, (n, r) => n + r.steps.length);
+
+  Set<String> checked(DateTime day, String routineId) =>
+      checks[dayKey(day)]?[routineId] ?? const {};
+
+  /// 그날 전체 루틴 완료율 (0~1). 단계가 하나도 없으면 null.
   double? completion(DateTime day) {
     var total = 0, done = 0;
-    for (final slot in RoutineSlot.values) {
-      final ids = steps[slot]!.map((s) => s.id).toSet();
+    for (final r in routines) {
+      final ids = r.steps.map((s) => s.id).toSet();
       total += ids.length;
-      done += checked(day, slot).intersection(ids).length;
+      done += checked(day, r.id).intersection(ids).length;
     }
     return total == 0 ? null : done / total;
   }
 
-  /// 어제부터 거슬러 올라가며 아침·저녁 루틴을 모두 끝낸 연속 일수
+  /// 어제부터 거슬러 올라가며 모든 루틴을 끝낸 연속 일수
   /// (오늘을 이미 다 끝냈다면 오늘도 포함)
   int streak(DateTime today) {
     var n = completion(today) == 1 ? 1 : 0;
@@ -96,46 +148,21 @@ class RoutineState {
     return n;
   }
 
+  /// 새 루틴에 쓸 알림 id (기존 아침·저녁 알림 101·102와 겹치지 않게 200부터)
+  int get nextNotifId =>
+      routines.fold(199, (m, r) => r.notifId > m ? r.notifId : m) + 1;
+
   RoutineState copyWith({
-    Map<RoutineSlot, List<RoutineStep>>? steps,
-    Map<RoutineSlot, Reminder>? reminders,
+    List<Routine>? routines,
     Map<String, Map<String, Set<String>>>? checks,
   }) => RoutineState(
-    steps: steps ?? this.steps,
-    reminders: reminders ?? this.reminders,
+    routines: routines ?? this.routines,
     checks: checks ?? this.checks,
   );
 
-  static final defaults = RoutineState(
-    steps: {
-      RoutineSlot.morning: const [
-        RoutineStep(id: 'am_cleanse', name: '약산성 클렌저로 세안'),
-        RoutineStep(id: 'am_toner', name: '토너'),
-        RoutineStep(id: 'am_moist', name: '보습제'),
-        RoutineStep(id: 'am_sun', name: '선크림'),
-      ],
-      RoutineSlot.evening: const [
-        RoutineStep(id: 'pm_remove', name: '메이크업·선크림 클렌징'),
-        RoutineStep(id: 'pm_cleanse', name: '2차 세안'),
-        RoutineStep(id: 'pm_serum', name: '세럼·트러블 케어'),
-        RoutineStep(id: 'pm_moist', name: '보습제'),
-      ],
-    },
-    reminders: const {
-      RoutineSlot.morning: Reminder(enabled: false, minutes: 8 * 60),
-      RoutineSlot.evening: Reminder(enabled: false, minutes: 22 * 60),
-    },
-    checks: const {},
-  );
-
   String encode() => jsonEncode({
-    'steps': {
-      for (final s in RoutineSlot.values)
-        s.code: steps[s]!.map((e) => e.toJson()).toList(),
-    },
-    'reminders': {
-      for (final s in RoutineSlot.values) s.code: reminders[s]!.toJson(),
-    },
+    'version': 2,
+    'routines': routines.map((r) => r.toJson()).toList(),
     'checks': {
       for (final d in checks.entries)
         d.key: {for (final c in d.value.entries) c.key: c.value.toList()},
@@ -144,35 +171,43 @@ class RoutineState {
 
   factory RoutineState.decode(String raw) {
     final j = jsonDecode(raw) as Map<String, dynamic>;
+    final ck = j['checks'] as Map<String, dynamic>? ?? {};
+    final checks = {
+      for (final d in ck.entries)
+        d.key: {
+          for (final c in (d.value as Map).entries)
+            c.key as String: (c.value as List).cast<String>().toSet(),
+        },
+    };
+    if (j['routines'] is List) {
+      return RoutineState(
+        routines: (j['routines'] as List)
+            .map((e) => Routine.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
+        checks: checks,
+      );
+    }
+    // 이전 형식(아침 'am' · 저녁 'pm' 고정) → 일반 루틴 두 개로 변환.
+    // 루틴 id를 'am'/'pm'으로 두어 기존 체크 기록과 알림 id(101·102)를 그대로 이어 씁니다.
     final st = j['steps'] as Map<String, dynamic>? ?? {};
     final rm = j['reminders'] as Map<String, dynamic>? ?? {};
-    final ck = j['checks'] as Map<String, dynamic>? ?? {};
+    Routine legacy(String code, String name, int notif, int minutes) => Routine(
+      id: code,
+      name: name,
+      notifId: notif,
+      reminder: rm[code] == null
+          ? Reminder(enabled: false, minutes: minutes)
+          : Reminder.fromJson(Map<String, dynamic>.from(rm[code] as Map)),
+      steps: ((st[code] as List?) ?? [])
+          .map((e) => RoutineStep.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList(),
+    );
     return RoutineState(
-      steps: {
-        for (final s in RoutineSlot.values)
-          s: st[s.code] == null
-              ? defaults.steps[s]!
-              : (st[s.code] as List)
-                    .map(
-                      (e) => RoutineStep.fromJson(
-                        Map<String, dynamic>.from(e as Map),
-                      ),
-                    )
-                    .toList(),
-      },
-      reminders: {
-        for (final s in RoutineSlot.values)
-          s: rm[s.code] == null
-              ? defaults.reminders[s]!
-              : Reminder.fromJson(Map<String, dynamic>.from(rm[s.code] as Map)),
-      },
-      checks: {
-        for (final d in ck.entries)
-          d.key: {
-            for (final c in (d.value as Map).entries)
-              c.key as String: (c.value as List).cast<String>().toSet(),
-          },
-      },
+      routines: [
+        legacy('am', '아침 루틴', 101, 8 * 60),
+        legacy('pm', '저녁 루틴', 102, 22 * 60),
+      ],
+      checks: checks,
     );
   }
 }

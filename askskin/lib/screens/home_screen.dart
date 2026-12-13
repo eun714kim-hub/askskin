@@ -246,10 +246,7 @@ class _TodayRoutineCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final routine = ref.watch(routineProvider);
     final today = dayOf(DateTime.now());
-    final total = RoutineSlot.values.fold(
-      0,
-      (n, s) => n + routine.steps[s]!.length,
-    );
+    final total = routine.totalSteps;
     final done = (routine.completion(today) ?? 0) * total;
     final streak = routine.streak(today);
     final loggedToday = ref.watch(

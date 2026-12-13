@@ -38,20 +38,17 @@ Map<String, dynamic>? buildLifestyleContext({
 
   if (days.isEmpty && patterns.isEmpty) return null;
 
-  final sleeps = days
-      .map((d) => d['sleep_hours'])
-      .whereType<double>()
-      .toList();
+  final sleeps = days.map((d) => d['sleep_hours']).whereType<double>().toList();
 
   return {
     'recent_days': days,
     if (sleeps.isNotEmpty)
-      'avg_sleep_hours':
-          double.parse((sleeps.reduce((a, b) => a + b) / sleeps.length)
-              .toStringAsFixed(1)),
+      'avg_sleep_hours': double.parse(
+        (sleeps.reduce((a, b) => a + b) / sleeps.length).toStringAsFixed(1),
+      ),
     'routine_steps': {
-      for (final s in RoutineSlot.values)
-        s.label: routine.steps[s]!.map((e) => e.name).toList(),
+      for (final r in routine.sorted)
+        '${r.name} (${r.reminder.label})': r.steps.map((e) => e.name).toList(),
     },
     'routine_streak_days': routine.streak(today),
     if (patterns.isNotEmpty) 'trouble_patterns': patterns,

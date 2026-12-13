@@ -6,7 +6,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../models/daily.dart';
 
-/// 아침·저녁 루틴 알림 (매일 같은 시각 반복)
+/// 루틴별 알림 (매일 같은 시각 반복)
 class ReminderService {
   ReminderService._();
   static final instance = ReminderService._();
@@ -68,13 +68,20 @@ class ReminderService {
     return false;
   }
 
-  static int _id(RoutineSlot slot) => slot == RoutineSlot.morning ? 101 : 102;
-
-  /// 알림 설정을 반영 (꺼져 있으면 취소, 켜져 있으면 매일 반복 예약)
-  Future<void> apply(RoutineSlot slot, Reminder r, int stepCount) async {
+  /// 루틴을 지웠을 때 예약된 알림 취소
+  Future<void> cancel(int notifId) async {
     await init();
     if (!_ready) return;
-    await _plugin.cancel(id: _id(slot));
+    await _plugin.cancel(id: notifId);
+  }
+
+  /// 루틴의 알림 설정을 반영 (꺼져 있으면 취소, 켜져 있으면 매일 반복 예약)
+  Future<void> apply(Routine routine) async {
+    await init();
+    if (!_ready) return;
+    final r = routine.reminder;
+    final stepCount = routine.steps.length;
+    await _plugin.cancel(id: routine.notifId);
     if (!r.enabled) return;
 
     final now = tz.TZDateTime.now(tz.local);
@@ -89,17 +96,17 @@ class ReminderService {
     if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
 
     await _plugin.zonedSchedule(
-      id: _id(slot),
-      title: slot == RoutineSlot.morning ? '☀️ 아침 스킨케어 시간이에요' : '🌙 저녁 스킨케어 시간이에요',
+      id: routine.notifId,
+      title: '⏰ ${routine.name} 시간이에요',
       body: stepCount > 0
-          ? '오늘의 ${slot.title} $stepCount단계를 체크해 보세요.'
-          : '${slot.title}을 체크해 보세요.',
+          ? '오늘의 ${routine.name} $stepCount단계를 체크해 보세요.'
+          : '${routine.name}을(를) 체크해 보세요.',
       scheduledDate: at,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
           'routine_reminder',
           '루틴 알림',
-          channelDescription: '아침·저녁 스킨케어 루틴 알림',
+          channelDescription: '스킨케어 루틴 알림',
           importance: Importance.high,
           priority: Priority.high,
         ),
