@@ -5,11 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/providers.dart';
 import 'chat_screen.dart';
+import 'daily_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
 import 'settings_screen.dart';
 
-/// 하단 탭(홈 · 기록 · 챗봇 · 설정)을 가진 메인 화면
+/// 하단 탭(홈 · 케어 · 기록 · 챗봇 · 설정)을 가진 메인 화면
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
   @override
@@ -27,6 +28,8 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (!ref.read(settingsProvider).demoMode) {
       ref.read(apiProvider).wakeUp();
     }
+    // 저장된 루틴 알림을 다시 예약 (시간대 변경·앱 업데이트 대비)
+    ref.read(routineProvider.notifier).rescheduleAll().catchError((_) {});
   }
 
   void _go(int i) => setState(() {
@@ -38,7 +41,8 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget build(BuildContext context) {
     final latest = ref.watch(historyProvider).value?.firstOrNull;
     final pages = <Widget>[
-      HomeScreen(onOpenHistory: () => _go(1)),
+      HomeScreen(onOpenHistory: () => _go(2), onOpenDaily: () => _go(1)),
+      const DailyScreen(),
       const HistoryScreen(),
       ChatScreen(analysis: latest?.analysis),
       const SettingsScreen(),
@@ -65,6 +69,7 @@ class _GlassNavBar extends StatelessWidget {
 
   static const _items = [
     (Icons.home_rounded, Icons.home_outlined, '홈'),
+    (Icons.spa_rounded, Icons.spa_outlined, '케어'),
     (Icons.bar_chart_rounded, Icons.bar_chart_rounded, '기록'),
     (Icons.chat_bubble_rounded, Icons.chat_bubble_outline_rounded, '챗봇'),
     (Icons.settings_rounded, Icons.settings_outlined, '설정'),

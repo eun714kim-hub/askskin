@@ -1,9 +1,15 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/daily.dart';
 import '../models/skin_analysis.dart';
 import '../services/api_service.dart';
 import '../services/history_store.dart';
+import '../services/lifestyle_context.dart';
+import '../services/pattern_analysis.dart';
+import '../services/reminder_service.dart';
 
 final sharedPrefsProvider = Provider<SharedPreferences>(
   (ref) => throw UnimplementedError('main()에서 override 됩니다'),
@@ -100,6 +106,137 @@ final historyProvider =
       HistoryNotifier.new,
     );
 
+// ---------------- 스킨케어 루틴 ----------------
+
+class RoutineNotifier extends Notifier<RoutineState> {
+  static const _key = 'routine_v1';
+  SharedPreferences get _prefs => ref.read(sharedPrefsProvider);
+
+  @override
+  RoutineState build() {
+    final raw = _prefs.getString(_key);
+    if (raw == null) return RoutineState.defaults;
+    try {
+      return RoutineState.decode(raw);
+    } catch (_) {
+      return RoutineState.defaults;
+    }
+  }
+
+  Future<void> _save(RoutineState next) async {
+    // 오래된 체크 기록(120일 이전)은 정리
+    final cutoff = dayKey(DateTime.now().subtract(const Duration(days: 120)));
+    final checks = {
+      for (final e in next.checks.entries)
+        if (e.key.compareTo(cutoff) >= 0) e.key: e.value,
+    };
+    state = next.copyWith(checks: checks);
+    await _prefs.setString(_key, state.encode());
+  }
+
+  Future<void> toggle(DateTime day, RoutineSlot slot, String stepId) {
+    final k = dayKey(day);
+    final dayChecks = {
+      for (final e in (state.checks[k] ?? {}).entries) e.key: {...e.value},
+    };
+    final set = dayChecks.putIfAbsent(slot.code, () => <String>{});
+    if (!set.remove(stepId)) set.add(stepId);
+    return _save(state.copyWith(checks: {...state.checks, k: dayChecks}));
+  }
+
+  Future<void> setSteps(RoutineSlot slot, List<RoutineStep> steps) async {
+    await _save(state.copyWith(steps: {...state.steps, slot: steps}));
+    // 알림 문구에 단계 수가 들어가므로 다시 예약
+    await ReminderService.instance.apply(
+      slot,
+      state.reminders[slot]!,
+      steps.length,
+    );
+  }
+
+  Future<void> setReminder(RoutineSlot slot, Reminder r) async {
+    await _save(state.copyWith(reminders: {...state.reminders, slot: r}));
+    await ReminderService.instance.apply(slot, r, state.steps[slot]!.length);
+  }
+
+  /// 앱 시작 시 저장된 알림 설정을 다시 예약 (시간대 변경 등 대비)
+  Future<void> rescheduleAll() async {
+    for (final s in RoutineSlot.values) {
+      if (state.reminders[s]!.enabled) {
+        await ReminderService.instance.apply(
+          s,
+          state.reminders[s]!,
+          state.steps[s]!.length,
+        );
+      }
+    }
+  }
+}
+
+final routineProvider = NotifierProvider<RoutineNotifier, RoutineState>(
+  RoutineNotifier.new,
+);
+
+// ---------------- 생활 기록 ----------------
+
+class LifestyleNotifier extends Notifier<Map<String, DailyLog>> {
+  static const _key = 'lifestyle_v1';
+  SharedPreferences get _prefs => ref.read(sharedPrefsProvider);
+
+  @override
+  Map<String, DailyLog> build() {
+    final raw = _prefs.getString(_key);
+    if (raw == null) return const {};
+    try {
+      final list = jsonDecode(raw) as List;
+      return {
+        for (final e in list)
+          (e as Map)['day'] as String: DailyLog.fromJson(
+            Map<String, dynamic>.from(e),
+          ),
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  DailyLog of(DateTime day) =>
+      state[dayKey(day)] ?? DailyLog(day: dayKey(day));
+
+  Future<void> save(DailyLog log) async {
+    final next = {...state};
+    if (log.isEmpty) {
+      next.remove(log.day);
+    } else {
+      next[log.day] = log;
+    }
+    state = next;
+    await _prefs.setString(
+      _key,
+      jsonEncode(state.values.map((l) => l.toJson()).toList()),
+    );
+  }
+
+  Future<void> clear() async {
+    state = const {};
+    await _prefs.remove(_key);
+  }
+}
+
+final lifestyleProvider =
+    NotifierProvider<LifestyleNotifier, Map<String, DailyLog>>(
+      LifestyleNotifier.new,
+    );
+
+/// 진단 기록 × 생활 기록 × 루틴 패턴 분석
+final patternProvider = Provider<PatternReport>(
+  (ref) => analyzePatterns(
+    history: ref.watch(historyProvider).value ?? const [],
+    logs: ref.watch(lifestyleProvider),
+    routine: ref.watch(routineProvider),
+  ),
+);
+
 // ---------------- 챗봇 ----------------
 
 class ChatState {
@@ -165,12 +302,23 @@ class ChatNotifier extends Notifier<ChatState> {
     final history = message == null
         ? state.messages
         : state.messages.sublist(0, state.messages.length - 1);
+    // 매 질문마다 최신 생활 기록을 함께 보냅니다 (대화 중 기록을 추가해도 반영)
+    final lifestyle = buildLifestyleContext(
+      logs: ref.read(lifestyleProvider),
+      routine: ref.read(routineProvider),
+      report: ref.read(patternProvider),
+    );
     try {
       final r = demo
-          ? await DemoAi.chat(analysis, message)
+          ? await DemoAi.chat(analysis, message, lifestyle: lifestyle)
           : await ref
                 .read(apiProvider)
-                .chat(analysis: analysis, history: history, message: message);
+                .chat(
+                  analysis: analysis,
+                  history: history,
+                  message: message,
+                  lifestyle: lifestyle,
+                );
       if (!ref.mounted) return;
       state = state.copyWith(
         typing: false,

@@ -68,8 +68,9 @@ class _CameraScreenState extends State<CameraScreen>
       _flash = false;
       await c.startImageStream(_sampleBrightness);
     } on CameraException catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() => _error = '카메라 오류: ${e.description ?? e.code}');
+      }
       return;
     }
     if (!mounted) {

@@ -18,7 +18,7 @@ import logging
 import os
 import random
 from collections import Counter
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from dotenv import load_dotenv
 
@@ -120,6 +120,9 @@ class ChatIn(BaseModel):
     analysis: Optional[Analysis] = None
     history: list[ChatTurn] = []
     message: Optional[str] = None
+    # 앱의 생활 기록 요약: recent_days(최근 7일 수면·스트레스·생리·식단·루틴 완료율),
+    # avg_sleep_hours, routine_steps, routine_streak_days, trouble_patterns
+    lifestyle: Optional[dict[str, Any]] = None
 
 
 class ChatOut(BaseModel):
@@ -193,8 +196,20 @@ CHAT_SYSTEM = """당신은 'AskSkin AI'라는 친절한 스킨케어 상담사�
 
 첫 응답(사용자 메시지가 '상담 시작'일 때)은 분석 결과를 요약하고 1차 관리법(세안, 진정 보습, 생활 습관)을 선제적으로 제안합니다.
 
+생활 기록 활용:
+- 아래 [생활 기록]이 있으면 수면·스트레스·생리 주기·식단·루틴 실천을 피부 상태와 연결해 구체적으로 조언합니다.
+  예) "최근 평균 수면이 5시간대라 피지·염증이 늘기 쉬워요", "저녁 루틴 완료율이 낮은 날이 많아요".
+- trouble_patterns 는 사용자 본인의 기록에서 나온 경향입니다. 언급할 때는 '함께 나타난 경향'이라고 표현하고 원인이라고 단정하지 마세요.
+  비교 횟수가 적으면 "기록이 더 쌓이면 정확해져요"라고 덧붙입니다.
+- 생활 기록을 매 답변마다 반복하지 말고, 첫 응답이나 질문과 관련 있을 때만 1~2가지 핵심만 짚습니다.
+- 생리 주기는 민감한 정보이므로 담백하게 다루고, 사용자가 먼저 묻지 않으면 자세히 파고들지 않습니다.
+- [생활 기록]이 없으면 생활 습관 질문에 일반적인 조언을 하고, 앱의 '케어' 탭에서 기록하면 맞춤 조언이 가능하다고 안내할 수 있습니다.
+
 [사용자 피부 분석 결과]
-{analysis}"""
+{analysis}
+
+[생활 기록]
+{lifestyle}"""
 
 START_MESSAGE = "제 피부 분석 결과를 바탕으로 상담을 시작해 주세요."
 
@@ -418,6 +433,11 @@ async def chat(body: ChatIn):
         if body.analysis
         else "(분석 결과 없음 — 일반 스킨케어 상담으로 진행하세요)"
     )
+    lifestyle_json = (
+        json.dumps(body.lifestyle, ensure_ascii=False)[:6000]  # 프롬프트 과대 방지
+        if body.lifestyle
+        else "(기록 없음)"
+    )
     contents = [types.Content(role="user", parts=[types.Part.from_text(text=START_MESSAGE)])]
     for turn in body.history[-20:]:
         contents.append(types.Content(role=turn.role, parts=[types.Part.from_text(text=turn.text)]))
@@ -429,7 +449,7 @@ async def chat(body: ChatIn):
             model=MODEL,
             contents=contents,
             config=types.GenerateContentConfig(
-                system_instruction=CHAT_SYSTEM.format(analysis=analysis_json),
+                system_instruction=CHAT_SYSTEM.format(analysis=analysis_json, lifestyle=lifestyle_json),
                 response_mime_type="application/json",
                 response_schema=ChatOut,
                 temperature=0.6,
@@ -475,6 +495,11 @@ def _mock_chat(body: ChatIn) -> ChatOut:
             reply = f"(MOCK) 분석 결과 {found}가 확인되었어요. 자극을 줄이고 수분을 충분히 공급하는 순한 스킨케어를 추천드려요. 🌿"
         else:
             reply = "(MOCK) 눈에 띄는 여드름은 탐지되지 않았어요. 순한 세안과 보습, 자외선 차단을 꾸준히 해 주세요. 🌿"
+        ls = body.lifestyle or {}
+        if ls.get("trouble_patterns"):
+            reply += f"\n\n기록을 보니 {str(ls['trouble_patterns'][0]).split(' (분석')[0]}"
+        elif ls.get("avg_sleep_hours") is not None:
+            reply += f"\n\n최근 평균 수면은 {ls['avg_sleep_hours']}시간이에요."
         return ChatOut(
             reply=reply,
             tips=(a.care_tips if a and a.care_tips else ["저자극 수분 크림 사용", "과도한 세안 피하기", "자외선 차단제 꼭 바르기"]),

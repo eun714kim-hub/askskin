@@ -49,6 +49,7 @@ class ApiService {
     required SkinAnalysis? analysis,
     required List<ChatMessage> history,
     String? message,
+    Map<String, dynamic>? lifestyle,
   }) async {
     try {
       final res = await _dio.post(
@@ -57,6 +58,8 @@ class ApiService {
           'analysis': analysis?.toJson(),
           'history': history.map((m) => m.toJson()).toList(),
           'message': message,
+          // 최근 생활 기록·루틴·트러블 패턴 요약 (없으면 생략)
+          'lifestyle': ?lifestyle,
         },
       );
       return ChatReply.fromJson(Map<String, dynamic>.from(res.data as Map));
@@ -124,18 +127,71 @@ class DemoAi {
     );
   }
 
-  static Future<ChatReply> chat(SkinAnalysis? a, String? message) async {
+  /// 데모용: 생활 기록 요약에서 눈에 띄는 점을 한두 문장으로
+  static List<String> _lifestyleNotes(Map<String, dynamic>? ls) {
+    if (ls == null) return const [];
+    final notes = <String>[];
+    final patterns = (ls['trouble_patterns'] as List?)?.cast<String>() ?? [];
+    if (patterns.isNotEmpty) {
+      notes.add('기록을 보니 ${patterns.first.split(' (분석').first}');
+    }
+    final sleep = ls['avg_sleep_hours'] as double?;
+    if (sleep != null && sleep < 6.5) {
+      notes.add('최근 평균 수면이 $sleep시간으로 짧은 편이에요. 수면이 부족하면 피지 분비와 염증이 늘 수 있어요.');
+    }
+    final days = (ls['recent_days'] as List?)?.cast<Map>() ?? [];
+    if (days.any((d) => '${d['stress']}'.contains('높음'))) {
+      notes.add('스트레스가 높은 날이 있었네요. 스트레스는 트러블을 악화시킬 수 있어요.');
+    }
+    if (days.any((d) => d['period'] == true)) {
+      notes.add('생리 기간 전후에는 호르몬 변화로 턱 주변 트러블이 생기기 쉬워요.');
+    }
+    final diet = days.expand((d) => (d['diet'] as List?) ?? []).toSet();
+    final risky = ['유제품', '단 음식', '기름진 음식', '음주', '야식'].where(diet.contains);
+    if (risky.isNotEmpty) {
+      notes.add('최근 ${risky.join('·')} 기록이 있어요. 트러블이 올라올 때는 잠시 줄여 보는 것도 방법이에요.');
+    }
+    return notes;
+  }
+
+  static Future<ChatReply> chat(
+    SkinAnalysis? a,
+    String? message, {
+    Map<String, dynamic>? lifestyle,
+  }) async {
     await Future.delayed(const Duration(milliseconds: 1200));
+    final notes = _lifestyleNotes(lifestyle);
     if (message == null) {
       final n = a?.troubles.length ?? 0;
       return ChatReply(
         reply:
             '사진 분석 결과, 고객님의 피부는 트러블 $n개와 함께 붉은기가 ${a?.redness ?? '보통'} 수준으로 확인되었어요.\n\n'
+            '${notes.isEmpty ? '' : '${notes.take(2).join(' ')}\n\n'}'
             '자극을 줄이고, 수분을 충분히 공급하는 순한 스킨케어를 추천드려요. 특히 논코메도제닉 제품을 사용해 보세요. 🌿',
         tips: a?.careTips.isNotEmpty == true
             ? a!.careTips
             : const ['저자극 수분 크림 사용', '과도한 세안 피하기', '자외선 차단제 꼭 바르기'],
-        quickReplies: const ['진정 성분 추천해줘', '패치 붙여도 될까?', '피부과 내원 기준 알려줘'],
+        quickReplies: [
+          '진정 성분 추천해줘',
+          if (lifestyle != null) '내 생활 습관 어때?' else '패치 붙여도 될까?',
+          '피부과 내원 기준 알려줘',
+        ],
+      );
+    }
+    if (message.contains('생활') || message.contains('습관') || message.contains('수면')) {
+      if (lifestyle == null) {
+        return const ChatReply(
+          reply: '아직 생활 기록이 없어요. 케어 탭에서 수면·스트레스·식단을 기록해 주시면 피부와 연결해서 봐 드릴게요. 📝',
+          tips: ['하루 7시간 이상 수면', '물 자주 마시기', '자기 전 휴대폰 줄이기'],
+          quickReplies: ['진정 성분 추천해줘', '피부과 내원 기준 알려줘'],
+        );
+      }
+      return ChatReply(
+        reply: notes.isEmpty
+            ? '최근 생활 기록을 보면 크게 걱정되는 습관은 보이지 않아요. 지금처럼 꾸준히 기록하고 루틴을 지켜 주세요. 👍'
+            : notes.join('\n'),
+        tips: const ['7시간 이상 자기', '당·유제품 잠시 줄이기', '자기 전 10분 스트레칭'],
+        quickReplies: const ['진정 성분 추천해줘', '피부과 내원 기준 알려줘'],
       );
     }
     if (message.contains('성분')) {

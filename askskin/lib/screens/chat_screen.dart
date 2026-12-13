@@ -52,8 +52,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final chat = ref.watch(provider);
     ref.listen(provider, (prev, next) {
       if (prev?.messages.length != next.messages.length ||
-          prev?.typing != next.typing)
+          prev?.typing != next.typing) {
         _scrollToEnd();
+      }
     });
 
     return Scaffold(

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/daily.dart';
 import '../state/providers.dart';
 import '../widgets/common.dart';
 import 'camera_screen.dart';
@@ -8,8 +9,13 @@ import 'camera_screen.dart';
 const _skyBlue = Color(0xFFCFE4F7);
 
 class HomeScreen extends ConsumerWidget {
-  const HomeScreen({super.key, required this.onOpenHistory});
+  const HomeScreen({
+    super.key,
+    required this.onOpenHistory,
+    required this.onOpenDaily,
+  });
   final VoidCallback onOpenHistory;
+  final VoidCallback onOpenDaily;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -118,6 +124,8 @@ class HomeScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 18),
+                    _TodayRoutineCard(onTap: onOpenDaily),
+                    const SizedBox(height: 12),
                     GlassCard(
                       onTap: onOpenHistory,
                       padding: const EdgeInsets.fromLTRB(22, 20, 18, 20),
@@ -227,4 +235,82 @@ class _PrimaryPill extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// 홈: 오늘의 루틴 진행 상황
+class _TodayRoutineCard extends ConsumerWidget {
+  const _TodayRoutineCard({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final routine = ref.watch(routineProvider);
+    final today = dayOf(DateTime.now());
+    final total = RoutineSlot.values.fold(
+      0,
+      (n, s) => n + routine.steps[s]!.length,
+    );
+    final done = (routine.completion(today) ?? 0) * total;
+    final streak = routine.streak(today);
+    final loggedToday = ref.watch(
+      lifestyleProvider.select((m) => m.containsKey(dayKey(today))),
+    );
+
+    return GlassCard(
+      onTap: onTap,
+      padding: const EdgeInsets.fromLTRB(22, 18, 18, 18),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 46,
+            height: 46,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(
+                  value: total == 0 ? 0 : done / total,
+                  strokeWidth: 4,
+                  color: Colors.white,
+                  backgroundColor: Colors.white.withValues(alpha: 0.18),
+                ),
+                const Icon(Icons.spa_rounded, color: Colors.white, size: 22),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '오늘의 루틴 ${done.round()}/$total',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (streak > 0) '🔥 $streak일 연속',
+                    loggedToday ? '생활 기록 완료' : '생활 기록 남기기',
+                  ].join(' · '),
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.75),
+                    fontSize: 13.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: Colors.white,
+            size: 30,
+          ),
+        ],
+      ),
+    );
+  }
 }
