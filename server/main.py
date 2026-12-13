@@ -255,6 +255,8 @@ async def health():
         "detector": "roboflow" if skin_detector.enabled() else ("gemini" if client else "mock"),
         "llm": MODEL if client else None,
         "mock_chat": client is None,
+        # 배포된 커밋 (Render 가 RENDER_GIT_COMMIT 으로 넣어 줌, 로컬 실행이면 "local")
+        "commit": (os.getenv("RENDER_GIT_COMMIT") or "local")[:7],
     }
 
 

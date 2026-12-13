@@ -130,7 +130,8 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
 확인: 브라우저에서 `http://localhost:8000/health` →
-`{"ok":true,"detector":"roboflow","llm":"gemini-3.5-flash-lite","mock_chat":false}`
+`{"ok":true,"detector":"roboflow","llm":"gemini-3.5-flash-lite","mock_chat":false,"commit":"local"}`
+(`commit` 은 Render 에서는 배포된 커밋 7자리, 로컬 실행이면 `local`)
 
 | API | 설명 |
 | --- | --- |
