@@ -80,6 +80,13 @@ class HistoryNotifier extends AsyncNotifier<List<HistoryEntry>> {
     return entry;
   }
 
+  Future<void> addAll(List<HistoryEntry> entries) async {
+    await ref.read(historyStoreProvider).addEntries(entries);
+    final next = [...entries, ...(state.value ?? <HistoryEntry>[])]
+      ..sort((a, b) => b.date.compareTo(a.date));
+    state = AsyncData(next);
+  }
+
   Future<void> remove(HistoryEntry entry) async {
     await ref.read(historyStoreProvider).remove(entry);
     state = AsyncData(
@@ -232,6 +239,21 @@ class LifestyleNotifier extends Notifier<Map<String, DailyLog>> {
     } else {
       next[log.day] = log;
     }
+    await _write(next);
+  }
+
+  /// 여러 날을 한 번에 저장 (시연 데이터 등)
+  Future<void> saveAll(Iterable<DailyLog> logs) =>
+      _write({...state, for (final l in logs) l.day: l});
+
+  /// 지정한 날들의 기록 삭제
+  Future<void> removeDays(Iterable<String> days) {
+    final next = {...state};
+    days.forEach(next.remove);
+    return _write(next);
+  }
+
+  Future<void> _write(Map<String, DailyLog> next) async {
     state = next;
     await _prefs.setString(
       _key,

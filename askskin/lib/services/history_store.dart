@@ -43,6 +43,14 @@ class HistoryStore {
     return entry;
   }
 
+  /// 이미 만들어진 기록을 그대로 추가 (시연 데이터 등, 사진 파일 복사 없음)
+  Future<void> addEntries(List<HistoryEntry> entries) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = prefs.getStringList(_key) ?? [];
+    list.addAll(entries.map((e) => e.encode()));
+    await prefs.setStringList(_key, list);
+  }
+
   Future<void> remove(HistoryEntry entry) async {
     final prefs = await SharedPreferences.getInstance();
     final list = prefs.getStringList(_key) ?? [];

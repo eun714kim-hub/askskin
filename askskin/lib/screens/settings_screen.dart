@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/demo_seed.dart';
 import '../state/providers.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -175,11 +176,89 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ),
+              const SizedBox(height: 14),
+              _DemoSeedCard(label: label, sub: sub),
               const SizedBox(height: 28),
               const DisclaimerText(text: kDisclaimer, light: true),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 발표·시연용 샘플 데이터 넣기 / 지우기
+class _DemoSeedCard extends ConsumerStatefulWidget {
+  const _DemoSeedCard({required this.label, required this.sub});
+  final TextStyle label, sub;
+
+  @override
+  ConsumerState<_DemoSeedCard> createState() => _DemoSeedCardState();
+}
+
+class _DemoSeedCardState extends ConsumerState<_DemoSeedCard> {
+  bool _busy = false;
+
+  Future<void> _run(bool seeded) async {
+    setState(() => _busy = true);
+    final notifier = ref.read(demoSeedProvider.notifier);
+    try {
+      if (seeded) {
+        await notifier.remove();
+      } else {
+        await notifier.insert();
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          seeded
+              ? '시연 데이터를 지웠어요. 직접 남긴 기록은 그대로예요.'
+              : '시연 데이터를 넣었어요. 케어 → 생활 기록에서 트러블 패턴을 확인해 보세요.',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final seeded = ref.watch(demoSeedProvider);
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('시연 데이터', style: widget.label),
+          const SizedBox(height: 6),
+          Text(
+            seeded
+                ? '최근 20일 생활 기록과 피부 분석 10회가 들어가 있어요. 발표가 끝나면 지워 주세요.'
+                : '최근 20일 생활 기록과 피부 분석 10회를 넣어 트러블 패턴을 바로 보여 줘요. '
+                      '직접 남긴 생활 기록은 덮어쓰지 않아요.',
+            style: widget.sub,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            key: const ValueKey('demo_seed_button'),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+              backgroundColor: Colors.transparent,
+              foregroundColor: Colors.white,
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.5)),
+            ),
+            onPressed: _busy ? null : () => _run(seeded),
+            icon: Icon(
+              seeded
+                  ? Icons.layers_clear_outlined
+                  : Icons.auto_awesome_outlined,
+            ),
+            label: Text(seeded ? '시연 데이터 지우기' : '시연 데이터 넣기'),
+          ),
+        ],
       ),
     );
   }
